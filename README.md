@@ -1,245 +1,27 @@
 # Compta Stripe
 
-SaaS de pré-comptabilité pour freelances français utilisant Stripe.
+[Louis-HK/compta-stripe](https://github.com/Louis-HK/compta-stripe) produit des archives de pré-comptabilité à partir des transactions Stripe. Le service https://compta-stripe.operium.store utilise une variante du VPS avec Prisma 5 et des routes supplémentaires. Cette branche ne contient ni export FEC ni connexion SSO OPERIUM.
 
-## 🎯 Objectif
+## Architecture
 
-Générer automatiquement des packs mensuels de documents préparatoires :
-- Journal des encaissements
-- Résumé TVA mensuel
-- Rapport des frais Stripe
+Next.js 14 et TypeScript organisent les pages et routes dans `src/app`. NextAuth contrôle la session. Les services `src/services/stripe-data` et `src/services/document-generator` récupèrent les transactions et génèrent le ZIP. PostgreSQL conserve les comptes et métadonnées des packs. Les fichiers sont stockés sous `STORAGE_PATH`.
 
-Formats : CSV, Excel (.xlsx), PDF
+| Interface | Fonction |
+| --- | --- |
+| `/api/stripe/connect`, `/api/stripe/callback` | Autorisation Stripe Connect |
+| `/api/packs/generate`, `/api/packs/history`, `/api/packs/download` | Création et récupération des packs |
+| `/api/stripe/portal`, `/api/stripe/webhook` | Abonnement et notifications |
 
-## 💰 Business Model
+## Configuration et développement
 
-- Prix : 29 €/mois HT
-- Pas de freemium
-- Pas d'essai gratuit
-- Cible : Freelances français utilisant Stripe
+Utiliser Node.js, npm et PostgreSQL sur une machine isolée. Partir de `.env.example` et renseigner `DATABASE_URL`, `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, `NEXT_PUBLIC_APP_URL` et `STORAGE_PATH`. Configurer Stripe en mode test avec `STRIPE_CLIENT_ID`, `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET` et `STRIPE_PRICE_ID`.
 
-## 🛠 Stack Technique
+**Point à résoudre avant déploiement** — Le verrou npm fixe Prisma et son client à la version 7.3.0. Le schéma conserve `url = env("DATABASE_URL")` dans le bloc datasource. Vérifier la compatibilité du schéma et du client avant toute initialisation. Aucune migration versionnée ne permet de reconstruire la base de production ici.
 
-- **Frontend** : Next.js 14, React 18, TypeScript, Tailwind CSS
-- **Auth** : NextAuth.js (credentials provider)
-- **Base de données** : PostgreSQL + Prisma ORM
-- **Paiement** : Stripe Checkout + Webhooks
-- **Connexion Stripe** : OAuth Connect (lecture seule)
-- **Documents** : ExcelJS, PDFKit, Archiver
+Dans une copie isolée, installer avec `npm ci`, puis contrôler `./node_modules/.bin/prisma validate`. Après validation et génération du client, utiliser `npm run dev`. Les scripts de production sont `npm run build` puis `npm start` sur le port 3006.
 
-## 📁 Structure du projet
+## Reprise
 
-```
-compta-stripe/
-├── prisma/
-│   └── schema.prisma          # Schéma base de données
-├── src/
-│   ├── app/
-│   │   ├── page.tsx           # Landing page
-│   │   ├── layout.tsx         # Layout principal
-│   │   ├── globals.css        # Styles globaux
-│   │   ├── login/             # Page connexion
-│   │   ├── signup/            # Page inscription
-│   │   ├── dashboard/         # Dashboard utilisateur
-│   │   │   ├── settings/      # Paramètres compte
-│   │   │   └── billing/       # Facturation
-│   │   ├── mentions-legales/  
-│   │   ├── confidentialite/   
-│   │   ├── cgv/               
-│   │   └── api/
-│   │       ├── auth/          # NextAuth + signup
-│   │       ├── stripe/        # Connect, webhook, portal
-│   │       ├── packs/         # Generate, download, history
-│   │       └── user/          # Profile, password
-│   ├── lib/
-│   │   ├── prisma.ts          # Client Prisma
-│   │   ├── stripe.ts          # Client Stripe
-│   │   └── auth.ts            # Config NextAuth
-│   └── services/
-│       ├── stripe-data.ts     # Fetch transactions Stripe
-│       └── document-generator.ts # Génération CSV/Excel/PDF
-├── storage/
-│   └── packs/                 # Stockage des ZIP générés
-├── .env.example
-├── tailwind.config.js
-├── next.config.js
-├── tsconfig.json
-└── package.json
-```
+Conserver la version de service précédente, un export PostgreSQL et les fichiers des packs au même instant. Restaurer sur une cible isolée et comparer les identifiants de packs aux archives avant de rétablir les téléchargements. Ne pas rejouer les webhooks pour reconstruire les fichiers.
 
-## 🚀 Installation
-
-### 1. Cloner le projet
-
-```bash
-git clone https://github.com/Louis-HK/compta-stripe.git
-cd compta-stripe
-```
-
-### 2. Installer les dépendances
-
-```bash
-npm install
-```
-
-### 3. Configurer les variables d'environnement
-
-```bash
-cp .env.example .env
-```
-
-Remplir le fichier `.env` :
-
-```env
-# Database
-DATABASE_URL="postgresql://user:password@localhost:5432/compta_stripe"
-
-# NextAuth
-NEXTAUTH_URL="https://compta-stripe.operium.store"
-NEXTAUTH_SECRET="générer-avec-openssl-rand-base64-32"
-
-# Stripe
-STRIPE_SECRET_KEY="sk_live_xxx"
-STRIPE_PUBLISHABLE_KEY="pk_live_xxx"
-STRIPE_WEBHOOK_SECRET="whsec_xxx"
-STRIPE_PRICE_ID="price_xxx"
-STRIPE_CLIENT_ID="ca_xxx"
-
-# App
-NEXT_PUBLIC_APP_URL="https://compta-stripe.operium.store"
-```
-
-### 4. Initialiser la base de données
-
-```bash
-npx prisma generate
-npx prisma db push
-```
-
-### 5. Lancer en développement
-
-```bash
-npm run dev
-```
-
-### 6. Build production
-
-```bash
-npm run build
-npm start
-```
-
-## 🌐 Déploiement sur VPS
-
-### Configuration PM2
-
-```bash
-# Build
-npm run build
-
-# Lancer avec PM2
-pm2 start npm --name "compta-stripe" -- start
-pm2 save
-pm2 startup
-```
-
-### Configuration Nginx
-
-```nginx
-server {
-    listen 80;
-    server_name compta-stripe.operium.store;
-
-    location / {
-        proxy_pass http://localhost:3006;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_cache_bypass $http_upgrade;
-    }
-}
-```
-
-### SSL avec Certbot
-
-```bash
-sudo certbot --nginx -d compta-stripe.operium.store
-```
-
-## 🔧 Configuration Stripe
-
-### 1. Créer un produit et un prix
-
-Dans le dashboard Stripe :
-1. Produits → Ajouter un produit
-2. Nom : "Compta Stripe - Abonnement Pro"
-3. Prix : 29 € / mois (récurrent)
-4. Copier le `price_id` dans `.env`
-
-### 2. Configurer Stripe Connect
-
-1. Settings → Connect settings
-2. Activer OAuth
-3. Ajouter l'URL de callback : `https://compta-stripe.operium.store/api/stripe/callback`
-4. Copier le `client_id` dans `.env`
-
-### 3. Configurer le Webhook
-
-1. Developers → Webhooks → Add endpoint
-2. URL : `https://compta-stripe.operium.store/api/stripe/webhook`
-3. Événements à écouter :
-   - `customer.subscription.created`
-   - `customer.subscription.updated`
-   - `customer.subscription.deleted`
-   - `invoice.payment_succeeded`
-   - `invoice.payment_failed`
-   - `checkout.session.completed`
-4. Copier le `webhook_secret` dans `.env`
-
-### 4. Configurer le Customer Portal
-
-1. Settings → Billing → Customer portal
-2. Activer les options souhaitées (annulation, mise à jour carte, etc.)
-
-## 📊 Base de données
-
-### Modèles principaux
-
-- **User** : Utilisateurs (email, password hashé)
-- **Subscription** : Abonnements Stripe
-- **StripeAccount** : Connexions OAuth Stripe des utilisateurs
-- **Pack** : Packs mensuels générés
-- **Transaction** : Transactions importées de Stripe
-
-### Commandes Prisma utiles
-
-```bash
-# Voir le schéma
-npx prisma studio
-
-# Migrer la DB
-npx prisma db push
-
-# Générer le client
-npx prisma generate
-
-# Reset complet (⚠️ supprime les données)
-npx prisma db push --force-reset
-```
-
-## ⚠️ Mentions légales
-
-> Operium fournit un service de pré-comptabilité. Les documents générés sont préparatoires et doivent être validés par un professionnel comptable avant toute déclaration.
-
-## 📄 License
-
-Propriétaire - OPERIUM © 2026
-
----
-
-## 🆘 Support
-
-- Email : support@operium.store
-- Documentation : https://docs.operium.store
+Propriétaire — OPERIUM © 2026.
